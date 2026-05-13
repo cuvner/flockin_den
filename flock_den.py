@@ -2,7 +2,7 @@ import pygame
 import math
 import random
 
-WIDTH, HEIGHT = 900, 650
+WIDTH, HEIGHT = 0, 0  # resolved at runtime from the display
 DEN_MAX_SPEED = 4.5
 
 WHITE = (245, 245, 245)
@@ -166,7 +166,9 @@ def fmt_time(seconds):
 
 def main():
     pygame.init()
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    global WIDTH, HEIGHT
+    WIDTH, HEIGHT = screen.get_size()
     pygame.display.set_caption("Flock Den")
     clock = pygame.time.Clock()
     font  = pygame.font.SysFont("Arial", 14)

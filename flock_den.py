@@ -99,10 +99,35 @@ class Boid:
         self.x  = random.uniform(0, WIDTH)
         self.y  = random.uniform(0, HEIGHT)
         angle   = random.uniform(0, 2 * math.pi)
-        self.vx = math.cos(angle) * BOID_SPEED
-        self.vy = math.sin(angle) * BOID_SPEED
+
+        # personality — each boid is slightly different
+        self.speed   = BOID_SPEED * random.uniform(0.75, 1.35)
+        self.sep_w   = SEPARATION_WEIGHT * random.uniform(0.6, 1.6)
+        self.ali_w   = ALIGNMENT_WEIGHT  * random.uniform(0.4, 1.8)
+        self.coh_w   = COHESION_WEIGHT   * random.uniform(0.4, 1.8)
+
+        # attention to den: 1.0 = focused, 0.0 = fully distracted
+        self.attention        = random.uniform(0.2, 1.0)
+        self._att_drift       = random.uniform(-0.003, 0.003)
+        self._distract_timer  = 0   # frames left ignoring den
+
+        self.vx = math.cos(angle) * self.speed
+        self.vy = math.sin(angle) * self.speed
 
     def update(self, boids, den):
+        # slowly drift attention; occasionally snap to distracted
+        self.attention += self._att_drift + random.uniform(-0.001, 0.001)
+        self.attention  = max(0.0, min(1.0, self.attention))
+        if random.random() < 0.003:
+            self._att_drift = random.uniform(-0.004, 0.004)
+
+        # short burst of full distraction (wander off, then drift back)
+        if self._distract_timer > 0:
+            self._distract_timer -= 1
+        elif random.random() < 0.002:
+            self._distract_timer = random.randint(60, 200)
+            self.attention = random.uniform(0.0, 0.2)
+
         avg_vx = avg_vy = 0.0
         avg_cx = avg_cy = 0.0
         sep_x  = sep_y  = 0.0
@@ -125,25 +150,42 @@ class Boid:
 
         ax = ay = 0.0
         if n_seen:
-            ax += (avg_vx / n_seen - self.vx) * ALIGNMENT_WEIGHT
-            ay += (avg_vy / n_seen - self.vy) * ALIGNMENT_WEIGHT
-            ax += (avg_cx / n_seen - self.x)  * COHESION_WEIGHT
-            ay += (avg_cy / n_seen - self.y)  * COHESION_WEIGHT
+            ax += (avg_vx / n_seen - self.vx) * self.ali_w
+            ay += (avg_vy / n_seen - self.vy) * self.ali_w
+            ax += (avg_cx / n_seen - self.x)  * self.coh_w
+            ay += (avg_cy / n_seen - self.y)  * self.coh_w
         if n_close:
-            ax += sep_x * SEPARATION_WEIGHT
-            ay += sep_y * SEPARATION_WEIGHT
+            ax += sep_x * self.sep_w
+            ay += sep_y * self.sep_w
 
-        ddx, ddy = den.x - self.x, den.y - self.y
-        ddist = math.hypot(ddx, ddy)
-        if ddist > 0:
-            ax += (ddx / ddist) * ATTRACTION_WEIGHT * min(ddist, 200)
-            ay += (ddy / ddist) * ATTRACTION_WEIGHT * min(ddist, 200)
+        # attraction to den — scaled by current attention
+        if self.attention > 0.05:
+            ddx, ddy = den.x - self.x, den.y - self.y
+            ddist = math.hypot(ddx, ddy)
+            if ddist > 0:
+                pull = ATTRACTION_WEIGHT * min(ddist, 200) * self.attention
+                ax += (ddx / ddist) * pull
+                ay += (ddy / ddist) * pull
 
-        self.vx, self.vy = limit(self.vx + ax, self.vy + ay, BOID_SPEED)
+        # random dart — gives life to individuals
+        if random.random() < 0.007:
+            a = random.uniform(0, 2 * math.pi)
+            strength = random.uniform(0.5, 2.0)
+            ax += math.cos(a) * strength
+            ay += math.sin(a) * strength
+
+        self.vx, self.vy = limit(self.vx + ax, self.vy + ay, self.speed)
         self.x = (self.x + self.vx) % WIDTH
         self.y = (self.y + self.vy) % HEIGHT
 
     def draw(self, surface):
+        # colour shifts from blue (attentive) toward orange (distracted)
+        t = 1.0 - self.attention
+        r = int(60  + t * (220 - 60))
+        g = int(120 + t * (120 - 120))
+        b = int(220 + t * (30  - 220))
+        colour = (r, g, b)
+
         angle = math.atan2(self.vy, self.vx)
         tip   = (self.x + math.cos(angle)        * 10,
                  self.y + math.sin(angle)        * 10)
@@ -151,7 +193,7 @@ class Boid:
                  self.y + math.sin(angle + 2.35) * 6)
         right = (self.x + math.cos(angle - 2.35) * 6,
                  self.y + math.sin(angle - 2.35) * 6)
-        pygame.draw.polygon(surface, BLUE, [tip, left, right])
+        pygame.draw.polygon(surface, colour, [tip, left, right])
 
 
 def make_sim():

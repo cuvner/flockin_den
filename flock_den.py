@@ -22,8 +22,8 @@ BOID_SPEED        = 3.0
 
 RESET_SECONDS     = 30 * 60        # 30 minutes
 SPAWN_INTERVAL    = 8              # seconds between new boids
-START_BOIDS       = 10
-MAX_BOIDS         = 200
+START_BOIDS       = 20
+MAX_BOIDS         = 1000
 WANDER_CHANGE     = 0.04           # how quickly den wanders
 
 
@@ -59,22 +59,30 @@ class Den:
             self.vx += (dx / dist) * 0.4
             self.vy += (dy / dist) * 0.4
 
-        # soft bounce off edges
-        margin = 80
-        if self.x < margin:
-            self.vx += 0.6
-        elif self.x > WIDTH - margin:
-            self.vx -= 0.6
-        if self.y < margin:
-            self.vy += 0.6
-        elif self.y > HEIGHT - margin:
-            self.vy -= 0.6
-
         self.vx *= 0.96
         self.vy *= 0.96
         self.vx, self.vy = limit(self.vx, self.vy, DEN_MAX_SPEED)
-        self.x = max(0, min(WIDTH,  self.x + self.vx))
-        self.y = max(0, min(HEIGHT, self.y + self.vy))
+        self.x += self.vx
+        self.y += self.vy
+
+        # hard bounce off walls — reflect velocity and wander angle
+        R = 14  # den circle radius
+        if self.x <= R:
+            self.x  = R
+            self.vx = abs(self.vx)
+            self._wander_angle = math.pi - self._wander_angle
+        elif self.x >= WIDTH - R:
+            self.x  = WIDTH - R
+            self.vx = -abs(self.vx)
+            self._wander_angle = math.pi - self._wander_angle
+        if self.y <= R:
+            self.y  = R
+            self.vy = abs(self.vy)
+            self._wander_angle = -self._wander_angle
+        elif self.y >= HEIGHT - R:
+            self.y  = HEIGHT - R
+            self.vy = -abs(self.vy)
+            self._wander_angle = -self._wander_angle
 
     def draw(self, surface):
         if self._font is None:

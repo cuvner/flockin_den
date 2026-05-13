@@ -1,16 +1,19 @@
 import pygame
 import math
 import random
+import sys
 
 WIDTH, HEIGHT = 0, 0  # resolved at runtime from the display
 DEN_MAX_SPEED = 4.5
 
-WHITE = (245, 245, 245)
-BLACK = (20,  20,  20)
-BLUE  = (60,  120, 220)
-GOLD  = (255, 200,  30)
-RED   = (200,  40,  40)
-GREY  = (160, 160, 160)
+# neon palette
+BG           = (5,   5,  15)       # near-black background
+NEON_CYAN    = (0,   255, 220)     # attentive boids
+NEON_PINK    = (255,  0,  180)     # distracted boids
+NEON_YELLOW  = (255, 240,   0)     # den fill
+NEON_ORANGE  = (255, 100,   0)     # den ring
+NEON_GREEN   = (0,   255, 100)     # HUD text
+TRAIL_ALPHA  = 18                  # lower = longer trails (0-255)
 
 PERCEPTION_RADIUS = 80
 SEPARATION_RADIUS = 28
@@ -20,11 +23,11 @@ COHESION_WEIGHT   = 0.004
 ATTRACTION_WEIGHT = 0.006
 BOID_SPEED        = 3.0
 
-RESET_SECONDS     = 30 * 60        # 30 minutes
-SPAWN_INTERVAL    = 8              # seconds between new boids
-START_BOIDS       = 20
-MAX_BOIDS         = 1000
-WANDER_CHANGE     = 0.04           # how quickly den wanders
+RESET_SECONDS  = 30 * 60
+SPAWN_INTERVAL = 8
+START_BOIDS    = 20
+MAX_BOIDS      = 1000
+WANDER_CHANGE  = 0.04
 
 
 def limit(vx, vy, max_speed):
@@ -46,10 +49,8 @@ class Den:
         self._font = None
 
     def update(self):
-        # drift wander angle slowly
         self._wander_angle += random.uniform(-WANDER_CHANGE, WANDER_CHANGE)
 
-        # steer toward a point on a circle ahead
         look_ahead = 60
         wx = self.x + math.cos(self._wander_angle) * look_ahead
         wy = self.y + math.sin(self._wander_angle) * look_ahead
@@ -65,33 +66,31 @@ class Den:
         self.x += self.vx
         self.y += self.vy
 
-        # hard bounce off walls — reflect velocity and wander angle
-        R = 14  # den circle radius
+        R = 14
         if self.x <= R:
-            self.x  = R
-            self.vx = abs(self.vx)
+            self.x  = R;            self.vx = abs(self.vx)
             self._wander_angle = math.pi - self._wander_angle
         elif self.x >= WIDTH - R:
-            self.x  = WIDTH - R
-            self.vx = -abs(self.vx)
+            self.x  = WIDTH - R;    self.vx = -abs(self.vx)
             self._wander_angle = math.pi - self._wander_angle
         if self.y <= R:
-            self.y  = R
-            self.vy = abs(self.vy)
+            self.y  = R;            self.vy = abs(self.vy)
             self._wander_angle = -self._wander_angle
         elif self.y >= HEIGHT - R:
-            self.y  = HEIGHT - R
-            self.vy = -abs(self.vy)
+            self.y  = HEIGHT - R;   self.vy = -abs(self.vy)
             self._wander_angle = -self._wander_angle
 
     def draw(self, surface):
         if self._font is None:
             self._font = pygame.font.SysFont("Arial", 16, bold=True)
         ix, iy = int(self.x), int(self.y)
-        pygame.draw.circle(surface, GOLD, (ix, iy), 14)
-        pygame.draw.circle(surface, RED,  (ix, iy), 14, 3)
-        label = self._font.render("den", True, BLACK)
-        surface.blit(label, (ix - label.get_width() // 2, iy - 30))
+        # outer glow rings
+        pygame.draw.circle(surface, (80, 40, 0),    (ix, iy), 22)
+        pygame.draw.circle(surface, NEON_ORANGE,    (ix, iy), 18, 2)
+        pygame.draw.circle(surface, NEON_YELLOW,    (ix, iy), 14)
+        pygame.draw.circle(surface, NEON_ORANGE,    (ix, iy), 14, 2)
+        label = self._font.render("den", True, NEON_YELLOW)
+        surface.blit(label, (ix - label.get_width() // 2, iy - 32))
 
 
 class Boid:
@@ -100,28 +99,24 @@ class Boid:
         self.y  = random.uniform(0, HEIGHT)
         angle   = random.uniform(0, 2 * math.pi)
 
-        # personality — each boid is slightly different
-        self.speed   = BOID_SPEED * random.uniform(0.75, 1.35)
-        self.sep_w   = SEPARATION_WEIGHT * random.uniform(0.6, 1.6)
-        self.ali_w   = ALIGNMENT_WEIGHT  * random.uniform(0.4, 1.8)
-        self.coh_w   = COHESION_WEIGHT   * random.uniform(0.4, 1.8)
+        self.speed  = BOID_SPEED * random.uniform(0.75, 1.35)
+        self.sep_w  = SEPARATION_WEIGHT * random.uniform(0.6, 1.6)
+        self.ali_w  = ALIGNMENT_WEIGHT  * random.uniform(0.4, 1.8)
+        self.coh_w  = COHESION_WEIGHT   * random.uniform(0.4, 1.8)
 
-        # attention to den: 1.0 = focused, 0.0 = fully distracted
-        self.attention        = random.uniform(0.2, 1.0)
-        self._att_drift       = random.uniform(-0.003, 0.003)
-        self._distract_timer  = 0   # frames left ignoring den
+        self.attention       = random.uniform(0.2, 1.0)
+        self._att_drift      = random.uniform(-0.003, 0.003)
+        self._distract_timer = 0
 
         self.vx = math.cos(angle) * self.speed
         self.vy = math.sin(angle) * self.speed
 
     def update(self, boids, den):
-        # slowly drift attention; occasionally snap to distracted
         self.attention += self._att_drift + random.uniform(-0.001, 0.001)
         self.attention  = max(0.0, min(1.0, self.attention))
         if random.random() < 0.003:
             self._att_drift = random.uniform(-0.004, 0.004)
 
-        # short burst of full distraction (wander off, then drift back)
         if self._distract_timer > 0:
             self._distract_timer -= 1
         elif random.random() < 0.002:
@@ -158,7 +153,6 @@ class Boid:
             ax += sep_x * self.sep_w
             ay += sep_y * self.sep_w
 
-        # attraction to den — scaled by current attention
         if self.attention > 0.05:
             ddx, ddy = den.x - self.x, den.y - self.y
             ddist = math.hypot(ddx, ddy)
@@ -167,25 +161,23 @@ class Boid:
                 ax += (ddx / ddist) * pull
                 ay += (ddy / ddist) * pull
 
-        # random dart — gives life to individuals
         if random.random() < 0.007:
             a = random.uniform(0, 2 * math.pi)
-            strength = random.uniform(0.5, 2.0)
-            ax += math.cos(a) * strength
-            ay += math.sin(a) * strength
+            ax += math.cos(a) * random.uniform(0.5, 2.0)
+            ay += math.sin(a) * random.uniform(0.5, 2.0)
 
         self.vx, self.vy = limit(self.vx + ax, self.vy + ay, self.speed)
         self.x = (self.x + self.vx) % WIDTH
         self.y = (self.y + self.vy) % HEIGHT
 
     def draw(self, surface):
-        # colour shifts from blue (attentive) toward orange (distracted)
+        # interpolate neon cyan (attentive) → neon pink (distracted)
         t = 1.0 - self.attention
-        r = int(60  + t * (220 - 60))
-        g = int(120 + t * (120 - 120))
-        b = int(220 + t * (30  - 220))
-        colour = (r, g, b)
-
+        colour = (
+            int(NEON_CYAN[0] + t * (NEON_PINK[0] - NEON_CYAN[0])),
+            int(NEON_CYAN[1] + t * (NEON_PINK[1] - NEON_CYAN[1])),
+            int(NEON_CYAN[2] + t * (NEON_PINK[2] - NEON_CYAN[2])),
+        )
         angle = math.atan2(self.vy, self.vx)
         tip   = (self.x + math.cos(angle)        * 10,
                  self.y + math.sin(angle)        * 10)
@@ -197,7 +189,6 @@ class Boid:
 
 
 def make_sim():
-    """Return a fresh (den, boids, timers) tuple."""
     return Den(), [Boid() for _ in range(START_BOIDS)], pygame.time.get_ticks()
 
 
@@ -215,29 +206,35 @@ def main():
     clock = pygame.time.Clock()
     font  = pygame.font.SysFont("Arial", 14)
 
+    # semi-transparent dark overlay drawn each frame to create trails
+    fade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    fade.fill((*BG, TRAIL_ALPHA))
+
+    # fill background once before the loop so there's no white flash
+    screen.fill(BG)
+
     den, boids, session_start = make_sim()
     last_spawn = session_start
 
-    running = True
-    while running:
+    while True:
         now = pygame.time.get_ticks()
 
         for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running = False
+            if event.type == pygame.QUIT or (
+                event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
+            ):
+                pygame.quit()
+                sys.exit()
 
         elapsed_ms = now - session_start
 
-        # reset after 30 minutes
         if elapsed_ms >= RESET_SECONDS * 1000:
+            screen.fill(BG)          # clear trails on reset
             den, boids, session_start = make_sim()
             last_spawn = session_start
-            now = session_start
+            now        = session_start
             elapsed_ms = 0
 
-        # spawn a new boid every SPAWN_INTERVAL seconds
         if len(boids) < MAX_BOIDS and (now - last_spawn) >= SPAWN_INTERVAL * 1000:
             boids.append(Boid())
             last_spawn = now
@@ -246,7 +243,9 @@ def main():
         for b in boids:
             b.update(boids, den)
 
-        screen.fill(WHITE)
+        # fade previous frame instead of clearing — this makes the trails
+        screen.blit(fade, (0, 0))
+
         for b in boids:
             b.draw(screen)
         den.draw(screen)
@@ -257,12 +256,10 @@ def main():
                 f"elapsed: {fmt_time(elapsed_s)}  |  "
                 f"reset in: {fmt_time(remaining_s)}  |  "
                 f"ESC to quit")
-        screen.blit(font.render(info, True, GREY), (10, HEIGHT - 22))
+        screen.blit(font.render(info, True, NEON_GREEN), (10, HEIGHT - 22))
 
         pygame.display.flip()
         clock.tick(60)
-
-    pygame.quit()
 
 
 if __name__ == "__main__":
